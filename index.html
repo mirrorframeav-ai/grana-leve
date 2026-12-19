@@ -316,7 +316,7 @@ const COLORS=['#30d158','#64d2ff','#ff9f0a','#bf5af2','#ffd60a','#ff375f','#5e5c
 const ICONS=['🛒','🛟','🎉','✨','🏠','🚗','🎓','✈️','🎁','💊','🐶','📱','💼','🎯'];
 
 /* ---------- armazenamento: nuvem (Supabase ou conta Claude) ou neste aparelho ---------- */
-const SB=(window.GL_CLOUD&&GL_CLOUD.url&&GL_CLOUD.key)?{url:GL_CLOUD.url.replace(/\/$/,''),key:GL_CLOUD.key}:null;
+const SB=(window.GL_CLOUD&&GL_CLOUD.url&&GL_CLOUD.key&&!/claude\.ai|claudeusercontent/.test(location.host))?{url:GL_CLOUD.url.replace(/\/$/,''),key:GL_CLOUD.key}:null;
 const S={mode:null,uid:null,name:'',email:'',items:new Map(),db:null,sess:null};
 const cfgDefault={kind:'cfg',v:2,work:null,salario:0,diaPag:5,media:0,cofres:DEF_COFRES,xp:0,extra:0,method:'bola',onboard:false,horizon:30};
 const cfg=()=>{const c={...cfgDefault,...(S.items.get('cfg')||{})};c.cofres=(c.cofres||DEF_COFRES).map(x=>({...x}));return c};
