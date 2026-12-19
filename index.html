@@ -332,7 +332,14 @@ function stats(){
   const light=!renda?'g':livreS<=pace?'g':livreS<=livreB?'y':'r';
   return {renda,entr,gasto,saldo:renda-gasto,byEnv,budget,livreB,livreS,left,daysLeft,perDay:Math.max(0,left)/daysLeft,light,tx};
 }
-function nextDue(b){const d=now(),paid=b.paid===mkey();let due=new Date(d.getFullYear(),d.getMonth(),Math.min(b.day,dim()));if(paid||due<new Date(d.getFullYear(),d.getMonth(),d.getDate()))due=new Date(d.getFullYear(),d.getMonth()+1,Math.min(b.day,dim(new Date(d.getFullYear(),d.getMonth()+1,1))));return due}
+function billAmt(b,dt){return b.amts?(+b.amts[mkey(dt)]||0):(+b.amt||0)}
+function nextDue(b){const d=now(),t=new Date(d.getFullYear(),d.getMonth(),d.getDate()),last=b.amts&&Object.keys(b.amts).sort().pop();
+  for(let i=0;i<36;i++){const m1=new Date(d.getFullYear(),d.getMonth()+i,1),due=new Date(m1.getFullYear(),m1.getMonth(),Math.min(b.day,dim(m1))),k=mkey(due);
+    if(last&&k>last)return null;
+    if((b.paid&&k<=b.paid)||(i===0&&due<t&&!b.amts)||(b.amts&&!billAmt(b,due)))continue;
+    return due}return null}
+const billsDue=()=>all('bill').map(b=>{const due=nextDue(b);return due&&{...b,due,amt:billAmt(b,due)}}).filter(Boolean).sort((a,b)=>a.due-b.due);
+const planTxt=b=>Object.keys(b.amts||{}).sort().filter(k=>k>=mkey()&&+b.amts[k]>0).map(k=>MES[+k.slice(5)-1]+' '+brl(b.amts[k])).join(' · ');
 const daysTo=dt=>Math.max(1,Math.ceil((dt-new Date(now().getFullYear(),now().getMonth(),now().getDate()))/864e5));
 function simDebts(){
   const c=cfg();let ds=all('debt').filter(d=>d.bal>0).map(d=>({...d,b:+d.bal}));
@@ -434,7 +441,7 @@ function rHome(){
     s.light==='g'?`Tudo leve. Dá pra gastar ${brl(s.perDay)} por dia no Livre até o fim do mês.`:
     s.light==='y'?`Ritmo um pouco acima. Segura em ${brl(s.perDay)} por dia e fecha o mês no azul.`:
     `O Livre acabou este mês. Sem culpa: dá pra recomeçar com o que sobrou.`;
-  const due=all('bill').map(b=>({...b,due:nextDue(b)})).sort((a,b)=>a.due-b.due).slice(0,3);
+  const due=billsDue().slice(0,3);
   const recent=all('tx').sort((a,b)=>b.ts-a.ts).slice(0,6);
   $('#v-home').innerHTML=`
   <div class="lt"><div><small>${hi}${S.name?', '+esc(S.name.split(' ')[0]):''}</small><h1>Início</h1></div><button class="av press" id="me" aria-label="Perfil e conquistas">${ini(S.name||'G')}</button></div>
@@ -500,10 +507,10 @@ function rPlan(){
   $$('[data-goal]').forEach(e=>e.onclick=()=>goalSheet(S.items.get(e.dataset.goal)));
 }
 function rBills(){
-  const bills=all('bill').map(b=>({...b,due:nextDue(b)})).sort((a,b)=>a.due-b.due);
+  const bills=billsDue();
   const subs=bills.filter(b=>b.sub),subT=subs.reduce((s,b)=>s+(+b.amt||0),0);
-  const total=bills.reduce((s,b)=>s+(+b.amt||0),0);
-  $('#v-bills').innerHTML=`<div class="lt"><div><small>${brl0(total)} por mês</small><h1>Contas</h1></div><button class="btn sm pri press" id="addB">Adicionar</button></div>
+  const nm=mkey(new Date(now().getFullYear(),now().getMonth()+1,1)),total=bills.filter(b=>mkey(b.due)<=nm).reduce((s,b)=>s+(+b.amt||0),0);
+  $('#v-bills').innerHTML=`<div class="lt"><div><small>${brl0(total)} até o fim do mês que vem</small><h1>Contas</h1></div><button class="btn sm pri press" id="addB">Adicionar</button></div>
   ${bills.filter(b=>!b.sub).length?`<div class="glass list">${bills.filter(b=>!b.sub).map(bRow).join('')}</div>`:'<div class="glass empty">Coloque aluguel, luz, internet. Eu aviso quanto guardar por dia até vencer.</div>'}
   <h2>Caçador de assinaturas</h2>
   <div class="card glass"><div class="row"><div class="sp"><div class="sub">Você paga por mês</div><div class="big" style="font-size:32px">${brl(subT)}</div></div><div style="text-align:right"><div class="sub">por ano</div><b class="${subT>0?'neg':''}">${brl0(subT*12)}</b></div></div>
@@ -512,7 +519,7 @@ function rBills(){
   $$('[data-bill]').forEach(e=>e.querySelector('.fg').onclick=()=>billSheet(S.items.get(e.dataset.bill)));
   $$('[data-rev]').forEach(b=>b.onclick=()=>{const x=S.items.get(b.dataset.rev);hap();if(x.review){del(x.id);gainXP(30,'Assinatura cortada');}else put(x.id,{...x,review:true})});
 }
-const bRow=b=>{const n=daysTo(b.due),paid=b.paid===mkey();return `<div class="it" data-bill="${esc(b.id)}"><div class="fg"><span class="ic" style="background:${paid?'var(--g)':n<=3?'var(--r)':n<=7?'#ff9f0a':'#5e5ce6'}">${paid?'✓':n+'d'}</span><span class="t"><b>${esc(b.name)}</b><span>${paid?'Paga este mês':`Dia ${b.day} · ${brl(b.amt/n)}/dia · ${brl(b.amt/Math.ceil(n/7))}/sem · ${brl(b.amt/Math.ceil(n/15))}/quinz.`}</span></span><span class="m">${brl(b.amt)}</span></div></div>`};
+const bRow=b=>{const n=daysTo(b.due),paid=b.paid===mkey();return `<div class="it" data-bill="${esc(b.id)}"><div class="fg"><span class="ic" style="background:${paid?'var(--g)':n<=3?'var(--r)':n<=7?'#ff9f0a':'#5e5ce6'}">${paid?'✓':n+'d'}</span><span class="t"><b>${esc(b.name)}</b><span>${paid?'Paga este mês':`${b.amts?'Venc. '+dstr(b.due):'Dia '+b.day} · ${brl(b.amt/n)}/dia · ${brl(b.amt/Math.ceil(n/7))}/sem · ${brl(b.amt/Math.ceil(n/15))}/quinz.`}</span></span><span class="m">${brl(b.amt)}</span></div></div>`};
 function rDebts(){
   const c=cfg(),ds=all('debt'),sim=simDebts(),tot=ds.reduce((s,d)=>s+Math.max(0,+d.bal||0),0);
   $('#v-debts').innerHTML=`<div class="lt"><div><small>${tot?'Total '+brl0(tot):'Nenhuma dívida cadastrada'}</small><h1>Dívidas</h1></div><button class="btn sm pri press" id="addD">Adicionar</button></div>
@@ -598,16 +605,20 @@ function goalSheet(g){
   if(edit)setTimeout(()=>$('#gD')?.focus(),400);
 }
 function billSheet(b){
+  const bd=b&&nextDue(b),bAmt=b?(b.amts?(bd?billAmt(b,bd):0):b.amt):0;
   openSheet(b?b.name:'Nova conta',b?'Salvar':'Criar',
-   (b&&b.paid!==mkey()?`<button class="btn pri press" id="bPay" style="margin-bottom:14px">Paguei este mês</button>`:'')+
-   fld('bN','Nome',`value="${esc(b?.name||'')}" placeholder="Internet" maxlength="40"`)+fld('bV','Valor',`inputmode="decimal" value="${val(b?.amt)}" placeholder="R$ 0,00"`)+
+   (b&&bd&&b.paid!==mkey(bd)?`<button class="btn pri press" id="bPay" style="margin-bottom:14px">Paguei ${b.amts?MES[bd.getMonth()]:"este mês"}</button>`:'')+
+   fld('bN','Nome',`value="${esc(b?.name||'')}" placeholder="Internet" maxlength="40"`)+fld('bV',b?.amts&&bd?'Valor em '+MES[bd.getMonth()]:'Valor',`inputmode="decimal" value="${val(bAmt)}" placeholder="R$ 0,00"`)+(b?.amts?`<div class="hint" style="margin:-4px 4px 12px">Valor muda por mês: ${planTxt(b)||'nada mais a pagar'}</div>`:'')+
    fld('bD','Dia do vencimento',`inputmode="numeric" value="${b?.day||''}" placeholder="10"`)+
    `<label class="chk"><input type="checkbox" id="bS" ${b?.sub?'checked':''}>É assinatura (streaming, app, academia)</label>`+(b?'<button class="btn dan press" id="bX">Apagar conta</button>':''),()=>{
     const name=$('#bN').value.trim(),amt=num($('#bV').value),day=Math.min(31,Math.max(1,parseInt($('#bD').value)||0));
     if(!name||!amt||!parseInt($('#bD').value))return toast('Nome, valor e dia',true);
-    put(b?.id||'bill_'+uid(),{...(b||{}),kind:'bill',name,amt,day,sub:$('#bS').checked});closeSheet();if(!b)gainXP(10,'Conta cadastrada')});
+    const amts=b?.amts&&bd?{...b.amts,[mkey(bd)]:amt}:b?.amts;
+    put(b?.id||'bill_'+uid(),{...(b||{}),kind:'bill',name,amt,day,sub:$('#bS').checked,...(amts?{amts}:{})});closeSheet();if(!b)gainXP(10,'Conta cadastrada')});
   $('#bX')&&($('#bX').onclick=()=>{del(b.id);closeSheet()});
-  $('#bPay')&&($('#bPay').onclick=()=>{put(b.id,{...b,paid:mkey()});put('tx_'+uid(),{kind:'tx',amt:-b.amt,desc:b.name,cat:b.sub?'Lazer':'Casa',env:b.sub?'livre':'essencial',ts:Date.now()});closeSheet();gainXP(15,'Conta em dia')});
+  $('#bPay')&&($('#bPay').onclick=()=>{const dd=nextDue(b)||now(),v=billAmt(b,dd);put(b.id,{...b,paid:mkey(dd)});
+    const dv=b.debt&&S.items.get(b.debt);if(dv)put(dv.id,{...dv,bal:Math.max(0,Math.round(((+dv.bal||0)-v)*100)/100)});
+    put('tx_'+uid(),{kind:'tx',amt:-v,desc:b.name,cat:b.sub?'Lazer':b.div?'Dívidas':'Casa',env:b.sub?'livre':'essencial',ts:Date.now()});closeSheet();gainXP(15,'Conta em dia')});
 }
 function debtSheet(d){
   openSheet(d?'Editar dívida':'Nova dívida',d?'Salvar':'Criar',
